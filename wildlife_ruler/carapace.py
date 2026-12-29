@@ -19,8 +19,10 @@ def get_axes(start: np.ndarray, end: np.ndarray) -> tuple[np.ndarray, np.ndarray
     return direction, up
 
 
-def get_height_range(along: np.ndarray, heights: np.ndarray, position: float) -> tuple[float, float]:
+def get_height_range(along: np.ndarray, heights: np.ndarray, position: float) -> tuple[float, float] | None:
     selected = heights[np.abs(along - position) < 1.5]
+    if selected.size == 0:
+        return None
     return selected.min(), selected.max()
 
 
@@ -60,7 +62,10 @@ def get_back_curve(carapace: np.ndarray, head: np.ndarray, position: float = 0.1
     along = (edge - tail) @ direction
     heights = (edge - tail) @ up
     half_length = np.linalg.norm(front - tail) / 2
-    low, high = get_height_range(along, heights, half_length)
+    height_range = get_height_range(along, heights, half_length)
+    if height_range is None:
+        return None
+    low, high = height_range
     middle_height = high - position * (high - low)
     middle = tail + half_length * direction + middle_height * up
 
