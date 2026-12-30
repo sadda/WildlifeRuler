@@ -148,37 +148,103 @@ class RulerNetGrid(RulerNet):
 
 
 class LaserPoints:
-    def __init__(self, distance_cm: float, min_score: float = 3, min_ratio: float = 1.3) -> None:
+    def __init__(
+        self,
+        distance_cm: float,
+        min_score: float = 3,
+        min_ratio: float = 1.3,
+        min_pair_ratio: float = 1.2,
+        max_offset: float = 0.055,
+        max_angle: float = 10,
+        object_cm: tuple[float, float] = (25, 65),
+    ) -> None:
         self.distance_cm = distance_cm
         self.min_score = min_score
         self.min_ratio = min_ratio
+        self.min_pair_ratio = min_pair_ratio
+        self.max_offset = max_offset
+        self.max_angle = max_angle
+        self.object_cm = object_cm
 
     def get_scores(self, image: Image.Image) -> np.ndarray:
         red, green, blue = cv2.split(np.array(image, dtype=np.float32))
-        greenness = green - (red + blue) / 2
-        spots = cv2.GaussianBlur(greenness, (0, 0), 1.5) - cv2.GaussianBlur(greenness, (0, 0), 6)
+        return self.normalize_spots(green - (red + blue) / 2, 1.5, 6)
+
+    # The dots are tiny and blue-green, while algae are yellow-green.
+    def get_pair_scores(self, image: Image.Image) -> np.ndarray:
+        red, green, blue = cv2.split(np.array(image, dtype=np.float32))
+        return self.normalize_spots(green + blue / 2 - 1.5 * red, 1, 4)
+
+    def normalize_spots(self, values: np.ndarray, sigma_spot: float, sigma_background: float) -> np.ndarray:
+        spots = cv2.GaussianBlur(values, (0, 0), sigma_spot) - cv2.GaussianBlur(values, (0, 0), sigma_background)
         noise = np.sqrt(cv2.GaussianBlur(spots**2, (0, 0), 20)) + 2
         return spots / noise
 
-    def predict(self, image: Image.Image, mask: None | np.ndarray = None) -> Ruler:
-        scores = self.get_scores(image)
+    def get_best_spots(self, scores: np.ndarray, mask: None | np.ndarray, n: int) -> tuple[np.ndarray, np.ndarray]:
         if mask is not None:
             inside = cv2.erode(mask.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
             scores[~inside] = -np.inf
 
         points = []
         best_scores = []
-        for _ in range(3):
+        for _ in range(n):
             y, x = np.unravel_index(scores.argmax(), scores.shape)
             points.append([x, y])
             best_scores.append(scores[y, x])
             cv2.circle(scores, (int(x), int(y)), 14, -np.inf, -1)
+        return np.array(points, dtype=np.float64), np.array(best_scores)
 
-        # The two dots must be clearly stronger than any other spot.
-        if best_scores[1] < self.min_score or best_scores[1] < self.min_ratio * best_scores[2]:
+    # The two dots must be clearly stronger than any other spot.
+    def find_brightest(self, image: Image.Image, mask: None | np.ndarray) -> None | np.ndarray:
+        points, scores = self.get_best_spots(self.get_scores(image), mask, 3)
+        if scores[1] < self.min_score or scores[1] < self.min_ratio * scores[2]:
+            return None
+        return points[:2]
+
+    # The lasers are fixed to the camera, so the dots are level and their middle is close to the middle of the photo.
+    def find_level_pair(self, image: Image.Image, mask: None | np.ndarray) -> None | np.ndarray:
+        points, scores = self.get_best_spots(self.get_pair_scores(image), mask, 30)
+        object_width = None
+        if mask is not None:
+            columns = np.flatnonzero(mask.any(axis=0))
+            object_width = columns[-1] - columns[0]
+
+        pairs = []
+        pair_scores = []
+        for i in range(len(points)):
+            for j in range(i + 1, len(points)):
+                if self.is_possible_pair(points[i], points[j], image.width, object_width):
+                    pairs.append(points[[i, j]])
+                    pair_scores.append(min(scores[i], scores[j]))
+        if len(pairs) == 0:
+            return None
+
+        order = np.argsort(pair_scores)[::-1]
+        best_score = pair_scores[order[0]]
+        second_score = pair_scores[order[1]] if len(order) > 1 else 0
+        if best_score < self.min_score or best_score < self.min_pair_ratio * second_score:
+            return None
+        return pairs[order[0]]
+
+    def is_possible_pair(self, point1: np.ndarray, point2: np.ndarray, image_width: int, object_width: None | float) -> bool:
+        offset = abs((point1[0] + point2[0]) / 2 - image_width / 2)
+        if offset > self.max_offset * image_width:
+            return False
+        dx, dy = np.abs(point2 - point1)
+        if np.degrees(np.arctan2(dy, dx)) > self.max_angle:
+            return False
+        if object_width is None:
+            return True
+        object_cm = object_width / np.hypot(dx, dy) * self.distance_cm
+        return self.object_cm[0] <= object_cm <= self.object_cm[1]
+
+    def predict(self, image: Image.Image, mask: None | np.ndarray = None) -> Ruler:
+        points = self.find_brightest(image, mask)
+        if points is None:
+            points = self.find_level_pair(image, mask)
+        if points is None:
             return Ruler.not_found()
 
-        points = np.array(points[:2], dtype=np.float64)
         distance = np.linalg.norm(points[1] - points[0])
         spacing = float(distance / self.distance_cm)
         return Ruler(
