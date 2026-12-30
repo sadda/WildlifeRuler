@@ -19,16 +19,18 @@ def get_axes(start: np.ndarray, end: np.ndarray) -> tuple[np.ndarray, np.ndarray
     return direction, up
 
 
-def get_top_height(along: np.ndarray, heights: np.ndarray, position: float) -> float:
-    return heights[np.abs(along - position) < 1.5].max()
+def get_height_range(along: np.ndarray, heights: np.ndarray, position: float) -> tuple[float, float]:
+    selected = heights[np.abs(along - position) < 1.5]
+    return selected.min(), selected.max()
 
 
 # The parts above and below the straight line are equal from above (0). The part above gets smaller towards the side view (1).
+# It is negative when the part above is larger, so the carapace is seen over the back from the other side.
 def get_side_view(heights: np.ndarray) -> float:
     area_above = (heights > 0).sum()
     area_below = (heights < 0).sum()
-    if area_above >= area_below:
-        return 0.0
+    if area_above > area_below:
+        return float(area_below / area_above - 1)
     return float(1 - area_above / area_below)
 
 
@@ -52,7 +54,7 @@ def find_front(edge: np.ndarray, head: np.ndarray) -> np.ndarray:
     return candidates[(candidates @ up).argmax()]
 
 
-# The back is a straight line when seen from above and it moves towards the top of the carapace when seen from the side.
+# The back is a straight line when seen from above and it moves towards the edge of the carapace when seen from the side.
 def get_back_curve(carapace: np.ndarray, head: np.ndarray, max_tilt: float = 45, n_points: int = 400) -> None | np.ndarray:
     # All points are (x, y).
     edge = get_mask_points(boundary(carapace))
@@ -68,9 +70,9 @@ def get_back_curve(carapace: np.ndarray, head: np.ndarray, max_tilt: float = 45,
     along = (edge - tail) @ direction
     heights = (edge - tail) @ up
     half_length = np.linalg.norm(front - tail) / 2
-    top_height = get_top_height(along, heights, half_length)
+    low, high = get_height_range(along, heights, half_length)
     side_view = get_side_view((get_mask_points(carapace) - tail) @ up)
-    middle_height = side_view * top_height
+    middle_height = side_view * high if side_view >= 0 else -side_view * low
     middle = tail + half_length * direction + middle_height * up
 
     # Quadratic Bezier curve passing through the front, middle and tail.
