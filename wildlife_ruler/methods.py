@@ -94,14 +94,12 @@ class TurtleCarapace(MethodSAM3):
         prompt: str = "shell",
         prompt_head: str = "head",
         threshold: float = 0.3,
-        position: float = 0.1,
         edge_margin: float = 0.01,
         max_tilt: float = 45,
         **kwargs,
     ) -> None:
         super().__init__(*args, prompt=prompt, threshold=threshold, **kwargs)
         self.prompt_head = prompt_head
-        self.position = position
         self.edge_margin = edge_margin
         self.max_tilt = max_tilt
 
@@ -128,7 +126,7 @@ class TurtleCarapace(MethodSAM3):
         margin = int(self.edge_margin * max(carapace.shape))
         if is_near_edge(carapace, margin):
             return None
-        return get_back_curve(carapace, head, self.position, self.max_tilt)
+        return get_back_curve(carapace, head, self.max_tilt)
 
 
 class HeadToCloaca(MaskCacheMixin, Method):

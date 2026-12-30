@@ -19,9 +19,17 @@ def get_axes(start: np.ndarray, end: np.ndarray) -> tuple[np.ndarray, np.ndarray
     return direction, up
 
 
-def get_height_range(along: np.ndarray, heights: np.ndarray, position: float) -> tuple[float, float]:
-    selected = heights[np.abs(along - position) < 1.5]
-    return selected.min(), selected.max()
+def get_top_height(along: np.ndarray, heights: np.ndarray, position: float) -> float:
+    return heights[np.abs(along - position) < 1.5].max()
+
+
+# The parts above and below the straight line are equal from above (0). The part above gets smaller towards the side view (1).
+def get_side_view(heights: np.ndarray) -> float:
+    area_above = (heights > 0).sum()
+    area_below = (heights < 0).sum()
+    if area_above >= area_below:
+        return 0.0
+    return float(1 - area_above / area_below)
 
 
 def get_mask_points(mask: np.ndarray) -> np.ndarray:
@@ -44,8 +52,8 @@ def find_front(edge: np.ndarray, head: np.ndarray) -> np.ndarray:
     return candidates[(candidates @ up).argmax()]
 
 
-# Position is 0 at the top of the carapace and 0.5 in its middle. The top is the upper side in the photo.
-def get_back_curve(carapace: np.ndarray, head: np.ndarray, position: float = 0.1, max_tilt: float = 45, n_points: int = 400) -> None | np.ndarray:
+# The back is a straight line when seen from above and it moves towards the top of the carapace when seen from the side.
+def get_back_curve(carapace: np.ndarray, head: np.ndarray, max_tilt: float = 45, n_points: int = 400) -> None | np.ndarray:
     # All points are (x, y).
     edge = get_mask_points(boundary(carapace))
     front = find_front(edge, head)
@@ -60,8 +68,9 @@ def get_back_curve(carapace: np.ndarray, head: np.ndarray, position: float = 0.1
     along = (edge - tail) @ direction
     heights = (edge - tail) @ up
     half_length = np.linalg.norm(front - tail) / 2
-    low, high = get_height_range(along, heights, half_length)
-    middle_height = high - position * (high - low)
+    top_height = get_top_height(along, heights, half_length)
+    side_view = get_side_view((get_mask_points(carapace) - tail) @ up)
+    middle_height = side_view * top_height
     middle = tail + half_length * direction + middle_height * up
 
     # Quadratic Bezier curve passing through the front, middle and tail.
