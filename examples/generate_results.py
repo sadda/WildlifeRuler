@@ -43,8 +43,13 @@ def save_overlay(image: Image.Image, centerline: None | np.ndarray, ruler: Ruler
     if centerline is not None:
         points = scale * centerline[:, ::-1]
         draw.line([tuple(p) for p in points], fill="yellow", width=4)
+    is_laser = len(ruler.points) == 2
     for x, y in scale * ruler.points:
-        draw.ellipse([x - 5, y - 5, x + 5, y + 5], outline="red", width=2)
+        if is_laser:
+            for dx, dy in [(-1, -1), (-1, 1), (1, -1), (1, 1)]:
+                draw.line([x + 8 * dx, y + 8 * dy, x + 24 * dx, y + 24 * dy], fill="red", width=6)
+        else:
+            draw.ellipse([x - 5, y - 5, x + 5, y + 5], outline="red", width=2)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     overlay.save(path)
 
