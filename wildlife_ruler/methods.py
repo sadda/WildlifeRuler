@@ -8,7 +8,7 @@ from ultralytics import YOLO
 
 from .cache import MaskCacheMixin
 from .carapace import get_back_curve, is_near_edge
-from .centerline import best_mask_for_class, fill_mask_axis_1, get_centerline, longest_distance_one_mask, longest_distance_two_masks
+from .centerline import best_mask_for_class, connect_parts, get_centerline, longest_distance_one_mask, longest_distance_two_masks
 
 
 class Method(ABC):
@@ -83,7 +83,7 @@ class Skeleton(MethodSAM3):
 
     def centerline_from_mask(self, mask: np.ndarray) -> None | np.ndarray:
         if self.fill_gap:
-            mask = fill_mask_axis_1(mask)
+            mask = connect_parts(mask)
         return get_centerline(mask)
 
 
