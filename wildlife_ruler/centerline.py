@@ -156,8 +156,14 @@ def get_centerline(mask: None | np.ndarray) -> None | np.ndarray:
     if mask is None:
         return None
 
-    mask = mask.copy()
-    mask = (mask > 0).astype(np.uint8)
+    mask = mask > 0
+    if not mask.any():
+        return None
+
+    # Skeletonizing only the object is much faster than the whole image.
+    rows, cols = np.nonzero(mask)
+    offset = np.array([rows.min() - 1, cols.min() - 1])
+    mask = np.pad(mask[rows.min() : rows.max() + 1, cols.min() : cols.max() + 1], 1)
 
     # Skeletonize
     skeleton = skeletonize(mask).astype(np.uint8)
@@ -192,7 +198,7 @@ def get_centerline(mask: None | np.ndarray) -> None | np.ndarray:
     if len(max_path) == 0:
         return None
 
-    return np.array(max_path)
+    return np.array(max_path) + offset
 
 
 def longest_distance_one_mask(mask: None | np.ndarray) -> None | np.ndarray:
