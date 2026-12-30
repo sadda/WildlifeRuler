@@ -126,7 +126,8 @@ def run_fish(n: None | int) -> pd.DataFrame:
 
 def run_seahorses(n: None | int) -> pd.DataFrame:
     dataset = SeaHorses(root_seahorses)
-    method = Skeleton(*initialize_sam3(), prompt="animal", fill_gap=True, cache_path=os.path.join(root_masks, "seahorses_animal"))
+    # Every photo contains a seahorse, so even detections with a low score are accepted.
+    method = Skeleton(*initialize_sam3(), prompt="animal", threshold=0.05, fill_gap=True, cache_path=os.path.join(root_masks, "seahorses_animal_005"))
     ruler_grid = RulerNetGrid()
     return generate("seahorses", dataset, method, {"grid": lambda image, mask: ruler_grid.predict(image)}, n)
 
